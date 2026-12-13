@@ -2,7 +2,7 @@ name: macOS app
 
 # Builds Nodal.app for Apple Silicon and packages it as a drag-to-Applications disk image,
 # uploaded as the Nodal-macOS-arm64 artifact. Signed with a Developer ID and notarized when the
-# MACOS_* / APPLE_* secrets are configured, ad-hoc signed otherwise. For tagged releases,
+# DEVELOPER_ID_* / APPLE_API_KEY_* secrets are configured, ad-hoc signed otherwise. For tagged releases,
 # release.yml calls this workflow and attaches the DMG to the release.
 
 on:
