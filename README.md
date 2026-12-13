@@ -46,10 +46,7 @@ Nodal covers the whole panorama workflow in one app:
    For the newest build from `main`, open the most recent
    [macOS app run](https://github.com/au12/Nodal/actions/workflows/macos.yml) and download the `Nodal-macOS-arm64` artifact.
 2. Open the disk image and drag **Nodal** to **Applications**.
-3. First launch: CI builds are ad-hoc signed unless a Developer ID is configured (see [CI](#ci--releases)), so Gatekeeper asks once.
-   - **macOS 15 and later:** open Nodal, choose **Done**, then go to **System Settings → Privacy & Security** and click **Open Anyway**.
-   - **macOS 13.4–14:** right-click **Nodal** in Applications and choose **Open**.
-   - Or from Terminal: `xattr -dr com.apple.quarantine /Applications/Nodal.app`
+3. Open it. Release builds are signed with a Developer ID and notarized by Apple, so it opens like any other app.
 
 The app bundle also contains the command-line tools: `/Applications/Nodal.app/Contents/MacOS/nodal --help`.
 
@@ -420,16 +417,15 @@ You can also create the tag from the **Releases** page (*Draft a new release* �
 The workflow fills in the notes if you leave them empty, then attaches the binaries a few minutes later.
 `docker.yml` publishes the matching `X.Y.Z`, `X.Y` and `latest` image tags.
 
-**Mac signing (optional).** Add these repository secrets and the macOS workflow signs with your
-Developer ID using the hardened runtime, then notarizes and staples the disk image. Users then skip the
-Gatekeeper step.
+**Mac signing.** With these repository secrets the macOS workflow signs Nodal.app with a Developer ID
+(hardened runtime), then signs, notarizes and staples the disk image (`scripts/apple-sign.sh`). Without
+them (forks) it builds ad-hoc signed, and Gatekeeper asks once on first launch.
 
 | Secret | |
 |---|---|
-| `MACOS_CERTIFICATE` | Base64 of a *Developer ID Application* `.p12` (`base64 -i cert.p12 \| pbcopy`) |
-| `MACOS_CERTIFICATE_PASSWORD` | The `.p12` password |
-| `MACOS_SIGNING_IDENTITY` | e.g. `Developer ID Application: Your Name (TEAMID)` |
-| `APPLE_ID` · `APPLE_TEAM_ID` · `APPLE_APP_PASSWORD` | Notarization (an app-specific password from appleid.apple.com) |
+| `DEVELOPER_ID_APP_P12` | Base64 of the *Developer ID Application* `.p12` |
+| `DEVELOPER_ID_P12_PASSWORD` | Its password |
+| `APPLE_API_KEY_P8` · `APPLE_API_KEY_ID` · `APPLE_API_ISSUER_ID` | App Store Connect API key (base64 `.p8`), for notarization |
 
 > [!NOTE]
 > If `docker pull ghcr.io/au12/nodal` asks you to log in (this happens with forks or private repos),

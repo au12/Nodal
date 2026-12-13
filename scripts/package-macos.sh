@@ -4,13 +4,10 @@
 #   cargo build --release --locked -p nodal-app --bin nodal --target aarch64-apple-darwin
 #   scripts/package-macos.sh [target-triple]            # default: aarch64-apple-darwin
 #
-# Signing (all optional; read from the environment):
-#   MACOS_CERTIFICATE           base64 Developer ID Application .p12, imported into a temporary keychain
-#   MACOS_CERTIFICATE_PASSWORD  its password
-#   MACOS_SIGNING_IDENTITY      e.g. "Developer ID Application: Name (TEAMID)" — enables hardened-runtime signing
-#   APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD — additionally notarize and staple the disk image
-# Without them the app is ad-hoc signed: it runs, but Gatekeeper asks once on first launch
-# (System Settings → Privacy & Security → Open Anyway; right-click → Open on macOS 14 and earlier).
+# Signing (optional): with the DEVELOPER_ID_* and APPLE_API_KEY_* secrets in the environment,
+# scripts/apple-sign.sh signs the app with a Developer ID (hardened runtime), then signs, notarizes
+# and staples the disk image. Without them the app is ad-hoc signed: it runs, but Gatekeeper asks
+# once on first launch (System Settings → Privacy & Security → Open Anyway).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -40,27 +37,12 @@ plutil -lint "$APP/Contents/Info.plist"
 
 # --- code signing ------------------------------------------------------------------------
 TMP=$(mktemp -d)
-cleanup() {
-  [ -n "${KEYCHAIN:-}" ] && security delete-keychain "$KEYCHAIN" >/dev/null 2>&1 || true
-  rm -rf "$TMP"
-}
-trap cleanup EXIT
-if [ -n "${MACOS_CERTIFICATE:-}" ]; then
-  echo "==> importing signing certificate"
-  KEYCHAIN="$TMP/nodal-signing.keychain-db"
-  KEYCHAIN_PASSWORD=$(openssl rand -base64 24)
-  echo "$MACOS_CERTIFICATE" | base64 --decode > "$TMP/cert.p12"
-  security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-  security set-keychain-settings -lut 21600 "$KEYCHAIN"
-  security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-  security import "$TMP/cert.p12" -P "${MACOS_CERTIFICATE_PASSWORD:-}" -A -t cert -f pkcs12 -k "$KEYCHAIN"
-  security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
-  # shellcheck disable=SC2046
-  security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
-fi
-if [ -n "${MACOS_SIGNING_IDENTITY:-}" ]; then
-  echo "==> signing with $MACOS_SIGNING_IDENTITY (hardened runtime)"
-  codesign --force --options runtime --timestamp --sign "$MACOS_SIGNING_IDENTITY" "$APP"
+trap 'rm -rf "$TMP"' EXIT
+scripts/apple-sign.sh setup
+SIGNED=$( [ -n "${DEVELOPER_ID_APP_P12:-}" ] && echo 1 || echo 0 )
+if [ "$SIGNED" = 1 ]; then
+  echo "==> signing with Developer ID (hardened runtime)"
+  scripts/apple-sign.sh app "$APP"
 else
   echo "==> ad-hoc signing (no Developer ID configured)"
   codesign --force --sign - "$APP"
@@ -80,12 +62,9 @@ for attempt in 1 2 3 4 5; do
   echo "hdiutil create failed (attempt $attempt), retrying…" >&2
   sleep $((attempt * 3))
 done
-if [ -n "${MACOS_SIGNING_IDENTITY:-}" ]; then
-  codesign --force --timestamp --sign "$MACOS_SIGNING_IDENTITY" "$DMG"
-  if [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ] && [ -n "${APPLE_APP_PASSWORD:-}" ]; then
-    echo "==> notarizing"
-    xcrun notarytool submit "$DMG" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
-    xcrun stapler staple "$DMG"
-  fi
+if [ "$SIGNED" = 1 ]; then
+  scripts/apple-sign.sh file "$DMG"
+  scripts/apple-sign.sh notarize "$DMG"
+  scripts/apple-sign.sh check "$DMG"
 fi
 echo "==> $DMG"
